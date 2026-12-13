@@ -15,6 +15,7 @@ Needs Docker, kind (v0.24+, so NetworkPolicy is enforced), kubectl and Go 1.22+.
 ## Daily use
     ./agentgate.sh learn            # record destinations (allows public ones)
     ./agentgate.sh draft            # add new destinations to policy.txt - REVIEW IT
+    ./agentgate.sh audit            # allow, but log what WOULD be blocked
     ./agentgate.sh enforce          # apply it
     ./agentgate.sh why example.com  # explain a decision
 
@@ -36,7 +37,10 @@ removed destination again if the logs still show it from learn mode.
 - Only tools that honor the proxy variables work. Others are blocked.
 - Hostname is checked from the CONNECT request, not TLS SNI, so another site
   on the same CDN could be reached through an allowed tunnel.
-- Learn mode is permissive. Run only trusted tasks during it.
+- Learn and audit modes are permissive. Run only trusted tasks in them.
 - Logs live in the proxy pod: run `draft` before anything replaces the pod.
 - At most 256 concurrent connections (`-max-conns`). No idle timeout yet.
 - IPv4 kind defaults assumed (Service IP 10.96.200.200).
+
+## Security
+See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helper: learn | draft | enforce | why HOST | logs
+# Helper: learn | draft | audit | enforce | why HOST | logs
 set -euo pipefail
 cd "$(dirname "$0")"
 NS=agentgate
@@ -40,10 +40,11 @@ case "${1:-}" in
   learn)   build; local_policy; apply learn policy.txt ;;
   draft)   build; local_policy; logs | ./agentgate draft -policy policy.txt
            echo "Review policy.txt before enforcing." ;;
+  audit)   build; local_policy; apply audit policy.txt ;;
   enforce) build
            [ -f policy.txt ] || { echo "no policy.txt: run draft first" >&2; exit 1; }
            apply enforce policy.txt ;;
   why)     build; logs | ./agentgate why "${2:?host}" ;;
   logs)    logs ;;
-  *)       echo "usage: $0 learn|draft|enforce|why HOST|logs"; exit 2 ;;
+  *)       echo "usage: $0 learn|draft|audit|enforce|why HOST|logs"; exit 2 ;;
 esac

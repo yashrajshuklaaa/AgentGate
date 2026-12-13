@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -20,7 +21,7 @@ type Event struct {
 	Client   string    `json:"client"`
 	Host     string    `json:"host"`
 	Port     string    `json:"port"`
-	Decision string    `json:"decision"` // allow, deny or learn
+	Decision string    `json:"decision"` // allow, deny, learn or audit
 	Reason   string    `json:"reason"`
 }
 
@@ -28,8 +29,15 @@ type Proxy struct {
 	ConfigDir string        // holds policy.txt and mode, both reread on every request
 	Slots     chan struct{} // limits concurrent requests; nil means no limit
 	Log       *json.Encoder
+	logMu     sync.Mutex // json.Encoder is not safe for concurrent use
 	Resolve   func(context.Context, string) ([]netip.Addr, error)
 	Allowed   func(netip.Addr) bool
+}
+
+func (p *Proxy) record(ev Event) {
+	p.logMu.Lock()
+	defer p.logMu.Unlock()
+	p.Log.Encode(ev)
 }
 
 // check applies policy BEFORE any DNS lookup, then filters the resolved IPs.
@@ -37,10 +45,11 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 	ev := Event{Time: time.Now().UTC(), Client: client, Host: normalize(host), Port: port, Decision: "allow"}
 	deny := func(reason string) ([]string, error) {
 		ev.Decision, ev.Reason = "deny", reason
-		p.Log.Encode(ev)
+		p.record(ev)
 		return nil, errors.New(reason)
 	}
-	if Mode(p.ConfigDir) == "learn" {
+	mode := Mode(p.ConfigDir)
+	if mode == "learn" {
 		ev.Decision, ev.Reason = "learn", "learn mode"
 	} else {
 		policy, err := LoadPolicy(filepath.Join(p.ConfigDir, "policy.txt"))
@@ -48,10 +57,14 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 			return deny("cannot read policy")
 		}
 		rule, ok := policy.Match(host, port)
-		if !ok {
+		switch {
+		case ok:
+			ev.Reason = "rule " + rule
+		case mode == "audit":
+			ev.Decision, ev.Reason = "audit", "would be denied: no rule allows this host and port"
+		default:
 			return deny("no rule allows this host and port")
 		}
-		ev.Reason = "rule " + rule
 	}
 	ips, err := p.Resolve(ctx, host)
 	if err != nil || len(ips) == 0 {
@@ -62,7 +75,7 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 			return deny(fmt.Sprintf("resolves to non-public IP %s", ip))
 		}
 	}
-	p.Log.Encode(ev)
+	p.record(ev)
 	// Dial the checked IPs, not the name, so DNS cannot change in between.
 	addrs := make([]string, len(ips))
 	for i, ip := range ips {

@@ -45,7 +45,7 @@ func (p Policy) Match(host, port string) (string, bool) {
 		if err != nil || rulePort != port {
 			continue
 		}
-		if h == host || (strings.HasPrefix(h, "*.") && strings.HasSuffix(host, h[1:])) {
+		if h == host || (strings.HasPrefix(h, "*.") && len(host) > len(h)-1 && strings.HasSuffix(host, h[1:])) {
 			return rule, true
 		}
 	}
@@ -76,11 +76,11 @@ func publicIP(a netip.Addr) bool {
 	return true
 }
 
-// Mode reads DIR/mode. Anything but "learn" means enforce (fail closed).
+// Mode reads DIR/mode. Anything but "learn" or "audit" means enforce (fail closed).
 func Mode(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, "mode"))
-	if err == nil && strings.TrimSpace(string(b)) == "learn" {
-		return "learn"
+	if m := strings.TrimSpace(string(b)); err == nil && (m == "learn" || m == "audit") {
+		return m
 	}
 	return "enforce"
 }

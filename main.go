@@ -115,13 +115,13 @@ func events(r io.Reader) []Event {
 	return out
 }
 
-// draft lists destinations seen in learn mode that passed the IP check.
+// draft lists destinations seen in learn or audit mode that passed the IP check.
 func draft(r io.Reader) []string {
 	seen, bad := map[string]bool{}, map[string]bool{}
 	for _, e := range events(r) {
 		key := net.JoinHostPort(e.Host, e.Port)
 		switch e.Decision {
-		case "learn":
+		case "learn", "audit":
 			seen[key] = true
 		case "deny":
 			bad[key] = true
@@ -152,6 +152,6 @@ func why(r io.Reader, w io.Writer, host, port string) {
 		return
 	}
 	fmt.Fprintf(w, "%s:%s was last %s at %s\nReason: %s\nSeen %d time(s).\n",
-		last.Host, last.Port, map[string]string{"allow": "ALLOWED", "deny": "DENIED", "learn": "RECORDED"}[last.Decision],
+		last.Host, last.Port, map[string]string{"allow": "ALLOWED", "deny": "DENIED", "learn": "RECORDED", "audit": "ALLOWED (audit)"}[last.Decision],
 		last.Time.Format(time.RFC3339), last.Reason, n)
 }

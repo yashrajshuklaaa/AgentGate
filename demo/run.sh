@@ -18,8 +18,24 @@ expect() { # name, wanted, got
 echo "== 1. learn";   ./agentgate.sh learn
 out=$(agent https://api.github.com); expect "learn: github" 200 "${out%% *}"
 echo "== 2. draft";   ./agentgate.sh draft
-echo "== 3. enforce"; ./agentgate.sh enforce
+echo "== 3. audit";   ./agentgate.sh audit
+out=$(agent https://example.com); expect "audit: unknown site still works" 200 "${out%% *}"
+expect "audit: metadata IP blocked" "000 403" "$(agent http://169.254.169.254/)"
+./agentgate.sh why example.com
+echo "== 4. enforce"; ./agentgate.sh enforce
 out=$(agent https://api.github.com); expect "allowed site" 200 "${out%% *}"
 expect "unknown site"    "403 000" "$(agent https://example.com)"
 expect "bypassing proxy" "000 000" "$(agent --noproxy '*' https://1.1.1.1)"
-echo "== 4. why";     ./agentgate.sh why example.com
+echo "== 5. proxy down"
+kubectl -n agentgate scale deploy/agentgate --replicas=0
+kubectl -n agentgate wait --for=delete pod -l app=agentgate --timeout=60s
+expect "down: via proxy"    "000 000" "$(agent https://api.github.com)"
+expect "down: direct"       "000 000" "$(agent --noproxy '*' https://1.1.1.1)"
+echo "== 6. restart"
+kubectl -n agentgate scale deploy/agentgate --replicas=1
+kubectl -n agentgate rollout status deploy/agentgate
+# The new pod needs a moment to receive traffic.
+for _ in $(seq 15); do out=$(agent https://api.github.com); [ "${out%% *}" = 200 ] && break; sleep 2; done
+expect "restart: allowed site" 200 "${out%% *}"
+expect "restart: still enforcing" "403 000" "$(agent https://example.com)"
+echo "== 7. why";     ./agentgate.sh why example.com

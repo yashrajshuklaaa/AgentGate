@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,7 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestPolicyMatch(t *testing.T) {
@@ -146,4 +149,160 @@ func TestDialFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
+}
+
+// testProxy starts a proxy whose resolver returns the given addresses.
+func testProxy(t *testing.T, dir string, allowed func(netip.Addr) bool, ips ...string) (*httptest.Server, *bytes.Buffer) {
+	t.Helper()
+	logs := &bytes.Buffer{}
+	p := &Proxy{ConfigDir: dir, Log: json.NewEncoder(logs), Allowed: allowed,
+		Resolve: func(context.Context, string) (out []netip.Addr, err error) {
+			for _, ip := range ips {
+				out = append(out, netip.MustParseAddr(ip))
+			}
+			return out, nil
+		}}
+	srv := httptest.NewServer(p)
+	t.Cleanup(srv.Close)
+	return srv, logs
+}
+
+// send writes a raw request to the proxy and returns the connection and status.
+func send(t *testing.T, srv *httptest.Server, request string) (net.Conn, *bufio.Reader, int) {
+	t.Helper()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(c, request)
+	r := bufio.NewReader(c)
+	res, err := http.ReadResponse(r, &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, r, res.StatusCode
+}
+
+func connectRequest(target string) string {
+	return "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n"
+}
+
+func anyIP(netip.Addr) bool { return true } // test upstreams are on loopback
+
+func TestConnectTunnel(t *testing.T) {
+	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echo.Close()
+	go func() {
+		c, err := echo.Accept()
+		if err == nil {
+			io.Copy(c, c)
+			c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(echo.Addr().String())
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "policy.txt"), []byte("good.test:"+port), 0o600)
+	srv, _ := testProxy(t, dir, anyIP, "127.0.0.1")
+
+	c, r, code := send(t, srv, connectRequest("good.test:"+port))
+	if code != 200 {
+		t.Fatalf("allowed CONNECT: %d", code)
+	}
+	io.WriteString(c, "ping")
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(r, got); err != nil || string(got) != "ping" {
+		t.Fatalf("tunnel: %q %v", got, err)
+	}
+	if _, _, code := send(t, srv, connectRequest("evil.test:"+port)); code != 403 {
+		t.Errorf("denied CONNECT: %d", code)
+	}
+	if _, _, code := send(t, srv, connectRequest("good.test")); code != 400 {
+		t.Errorf("CONNECT without port: %d", code)
+	}
+}
+
+func TestAuditMode(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer up.Close()
+	_, port, _ := net.SplitHostPort(up.Listener.Addr().String())
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "mode"), []byte("audit\n"), 0o600)
+	srv, logs := testProxy(t, dir, anyIP, "127.0.0.1")
+
+	if _, _, code := send(t, srv, connectRequest("new.test:"+port)); code != 200 {
+		t.Fatalf("audit must allow: %d", code)
+	}
+	var out bytes.Buffer
+	why(strings.NewReader(logs.String()), &out, "new.test", "")
+	if !strings.Contains(out.String(), "would be denied") {
+		t.Errorf("why: %s", out.String())
+	}
+	if got := draft(strings.NewReader(logs.String())); len(got) != 1 {
+		t.Errorf("draft: %v", got)
+	}
+}
+
+// A name that answers with any private address is refused (DNS rebinding).
+func TestRebindingRefused(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "policy.txt"), []byte("good.test:443"), 0o600)
+	for _, ips := range [][]string{{"169.254.169.254"}, {"8.8.8.8", "10.0.0.1"}} {
+		srv, _ := testProxy(t, dir, publicIP, ips...)
+		if _, _, code := send(t, srv, connectRequest("good.test:443")); code != 403 {
+			t.Errorf("%v: got %d", ips, code)
+		}
+	}
+}
+
+// Changing the policy under load must never let an unlisted host through.
+func TestPolicyReloadUnderLoad(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "policy.txt")
+	os.WriteFile(path, []byte("a.test:443"), 0o600)
+	srv, _ := testProxy(t, dir, publicIP, "10.0.0.1")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(5 * time.Second))
+			io.WriteString(c, connectRequest("evil.test:443"))
+			res, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: http.MethodConnect})
+			if err != nil || res.StatusCode != 403 {
+				t.Errorf("unlisted host: %v %v", res, err)
+			}
+		}()
+		os.WriteFile(path+".tmp", []byte("b.test:443"), 0o600)
+		os.Rename(path+".tmp", path)
+	}
+	wg.Wait()
+}
+
+func FuzzPolicyMatch(f *testing.F) {
+	for _, s := range []string{"api.github.com", "files.pypi.org", ".pypi.org", "PYPI.ORG.", "evilpypi.org", ""} {
+		f.Add(s, "443")
+	}
+	policy := Policy{"api.github.com:443", "*.pypi.org:443"}
+	f.Fuzz(func(t *testing.T, host, port string) {
+		if _, ok := policy.Match(host, port); !ok {
+			return
+		}
+		h := normalize(host)
+		sub := strings.HasSuffix(h, ".pypi.org") && len(h) > len(".pypi.org")
+		if port != "443" || (h != "api.github.com" && !sub) {
+			t.Errorf("allowed %q port %q", host, port)
+		}
+	})
 }
