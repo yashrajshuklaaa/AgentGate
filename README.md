@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/agentgate-logo.png" alt="AgentGate logo" width="360"></p>
+
 # AgentGate
 
 Learn what an AI agent talks to, then block everything else.
