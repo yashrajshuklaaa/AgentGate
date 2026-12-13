@@ -4,7 +4,7 @@
 
 Learn what an AI agent talks to, then block everything else.
 
-Inspired by Antonio Ojea's "Kubernetes Networking for the Agentic Era".
+Inspired by "Kubernetes Networking for the Agentic Era".
 This is a small learning project, not an implementation of that design.
 
 ## Run the demo
