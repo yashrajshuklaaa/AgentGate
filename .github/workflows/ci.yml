@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: {go-version: "1.27", cache: false}
+        with: {go-version: "1.27", check-latest: true, cache: false}
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
@@ -24,6 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: {go-version: "1.27", cache: false}
+        with: {go-version: "1.27", check-latest: true, cache: false}
       - run: go install sigs.k8s.io/kind@v0.30.0
       - run: ./demo/run.sh
