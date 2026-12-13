@@ -14,9 +14,13 @@ Needs Docker, kind (v0.24+, so NetworkPolicy is enforced), kubectl and Go 1.22+.
 
 ## Daily use
     ./agentgate.sh learn            # record destinations (allows public ones)
-    ./agentgate.sh draft            # write policy.txt - REVIEW IT
+    ./agentgate.sh draft            # add new destinations to policy.txt - REVIEW IT
     ./agentgate.sh enforce          # apply it
     ./agentgate.sh why example.com  # explain a decision
+
+Switching modes does not restart the proxy, so its logs are kept. `draft` only
+adds to `policy.txt`; remove lines yourself to revoke access. It will add a
+removed destination again if the logs still show it from learn mode.
 
 ## What maps to the doc
 | Doc idea | Here |
@@ -33,5 +37,6 @@ Needs Docker, kind (v0.24+, so NetworkPolicy is enforced), kubectl and Go 1.22+.
 - Hostname is checked from the CONNECT request, not TLS SNI, so another site
   on the same CDN could be reached through an allowed tunnel.
 - Learn mode is permissive. Run only trusted tasks during it.
-- Logs live in the proxy pod: run `draft` before anything restarts it.
+- Logs live in the proxy pod: run `draft` before anything replaces the pod.
+- At most 256 concurrent connections (`-max-conns`). No idle timeout yet.
 - IPv4 kind defaults assumed (Service IP 10.96.200.200).

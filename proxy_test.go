@@ -49,12 +49,13 @@ func TestProxy(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
 	defer up.Close()
 	_, port, _ := net.SplitHostPort(up.Listener.Addr().String())
-	path := filepath.Join(t.TempDir(), "policy.txt")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "policy.txt")
 	os.WriteFile(path, []byte("good.test:"+port+"\n"), 0o600)
 
 	var logs bytes.Buffer
 	lookups := 0
-	p := &Proxy{PolicyPath: path, Log: json.NewEncoder(&logs),
+	p := &Proxy{ConfigDir: dir, Log: json.NewEncoder(&logs),
 		Resolve: func(context.Context, string) ([]netip.Addr, error) {
 			lookups++
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
@@ -83,7 +84,19 @@ func TestProxy(t *testing.T) {
 	if lookups != 1 {
 		t.Errorf("denied host must not be resolved; lookups=%d", lookups)
 	}
+	// Mode changes apply to the running proxy, and learn still blocks private IPs.
+	os.WriteFile(filepath.Join(dir, "mode"), []byte("learn\n"), 0o600)
+	if got := get("new.test"); got != 200 {
+		t.Errorf("learn: %d", got)
+	}
 	p.Allowed = publicIP
+	if got := get("new.test"); got != 403 {
+		t.Errorf("learn must block private IPs: %d", got)
+	}
+	os.Remove(filepath.Join(dir, "mode"))
+	if got := get("new.test"); got != 403 {
+		t.Errorf("missing mode must enforce: %d", got)
+	}
 	if got := get("good.test"); got != 403 {
 		t.Errorf("private IP must be blocked: %d", got)
 	}
@@ -102,4 +115,35 @@ not json
 	if got := draft(strings.NewReader(log)); len(got) != 1 || got[0] != "a.com:443" {
 		t.Errorf("got %v", got)
 	}
+}
+
+func TestMergeKeepsExistingRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.txt")
+	os.WriteFile(path, []byte("# mine\nold.com:443\n*.pypi.org:443"), 0o600)
+	added, err := Merge(path, []string{"new.com:443", "files.pypi.org:443", "old.com:443", "*.evil.com:443", "[2001:db8::1]:443"})
+	if err != nil || len(added) != 2 {
+		t.Fatalf("added %v, err %v", added, err)
+	}
+	b, _ := os.ReadFile(path)
+	want := "# mine\nold.com:443\n*.pypi.org:443\n[2001:db8::1]:443\nnew.com:443\n"
+	if string(b) != want {
+		t.Errorf("got %q", b)
+	}
+	rules, _ := LoadPolicy(path)
+	if _, ok := rules.Match("2001:db8::1", "443"); !ok {
+		t.Error("IPv6 rule must match")
+	}
+}
+
+func TestDialFallsBack(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := dial(context.Background(), []string{"127.0.0.1:1", l.Addr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
 }

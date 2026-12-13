@@ -4,24 +4,29 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 )
 
 const usage = `usage:
-  agentgate serve [-learn] [-policy FILE] [-listen ADDR]
-  agentgate draft            < proxy.log   # print a policy from the log
-  agentgate why HOST[:PORT]  < proxy.log   # explain decisions for a host
-  agentgate check [-policy FILE] HOST[:PORT]`
+  agentgate serve  [-config DIR] [-listen ADDR] [-max-conns N]
+  agentgate status [-config DIR]                  # mode and policy fingerprint
+  agentgate draft  [-policy FILE] < proxy.log     # add new destinations to FILE
+  agentgate why HOST[:PORT]       < proxy.log     # explain decisions for a host
+  agentgate check  [-policy FILE] HOST[:PORT]`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -30,28 +35,43 @@ func main() {
 	}
 	fl := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	policy := fl.String("policy", "policy.txt", "allowlist file")
-	learn := fl.Bool("learn", false, "allow and record public destinations")
+	config := fl.String("config", ".", "directory holding policy.txt and mode")
+	maxConns := fl.Int("max-conns", 256, "maximum concurrent requests")
 	listen := fl.String("listen", ":8080", "listen address")
 	fl.Parse(os.Args[2:])
 
 	switch os.Args[1] {
 	case "serve":
+		if *maxConns < 1 {
+			log.Fatal("-max-conns must be at least 1")
+		}
 		p := &Proxy{
-			Learn:      *learn,
-			PolicyPath: *policy,
-			Log:        json.NewEncoder(os.Stdout),
+			ConfigDir: *config,
+			Slots:     make(chan struct{}, *maxConns),
+			Log:       json.NewEncoder(os.Stdout),
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
 			},
 			Allowed: publicIP,
 		}
-		log.Printf("listening on %s (learn=%v)", *listen, *learn)
+		log.Printf("listening on %s (mode=%s)", *listen, Mode(*config))
 		srv := &http.Server{Addr: *listen, Handler: p, ReadHeaderTimeout: 10 * time.Second}
 		log.Fatal(srv.ListenAndServe())
-	case "draft":
-		for _, line := range draft(os.Stdin) {
-			fmt.Println(line)
+	case "status":
+		b, err := os.ReadFile(filepath.Join(*config, "policy.txt"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Fatal(err)
 		}
+		fmt.Printf("%s %x\n", Mode(*config), sha256.Sum256(b))
+	case "draft":
+		added, err := Merge(*policy, draft(os.Stdin))
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, a := range added {
+			fmt.Println("+ " + a)
+		}
+		fmt.Printf("%d new destination(s) added to %s\n", len(added), *policy)
 	case "why":
 		host, port := target(fl.Arg(0), "")
 		why(os.Stdin, os.Stdout, host, port)

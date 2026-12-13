@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"errors"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -38,11 +41,10 @@ func LoadPolicy(path string) (Policy, error) {
 func (p Policy) Match(host, port string) (string, bool) {
 	host = normalize(host)
 	for _, rule := range p {
-		i := strings.LastIndex(rule, ":")
-		if i < 0 || rule[i+1:] != port {
+		h, rulePort, err := net.SplitHostPort(rule) // handles [IPv6]:port
+		if err != nil || rulePort != port {
 			continue
 		}
-		h := rule[:i]
 		if h == host || (strings.HasPrefix(h, "*.") && strings.HasSuffix(host, h[1:])) {
 			return rule, true
 		}
@@ -72,4 +74,54 @@ func publicIP(a netip.Addr) bool {
 		}
 	}
 	return true
+}
+
+// Mode reads DIR/mode. Anything but "learn" means enforce (fail closed).
+func Mode(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "mode"))
+	if err == nil && strings.TrimSpace(string(b)) == "learn" {
+		return "learn"
+	}
+	return "enforce"
+}
+
+// Merge appends destinations that the policy file does not already allow.
+// Existing lines and comments are kept. It returns what was added.
+func Merge(path string, found []string) ([]string, error) {
+	rules, err := LoadPolicy(path)
+	if err != nil {
+		return nil, err
+	}
+	var added []string
+	for _, entry := range found {
+		host, port, err := net.SplitHostPort(entry)
+		if err != nil {
+			continue
+		}
+		// Logs are input: never let one create a wildcard or a comment.
+		if strings.ContainsAny(host, "*# \t\r\n") {
+			continue
+		}
+		if _, ok := rules.Match(host, port); !ok {
+			added = append(added, entry)
+			rules = append(rules, strings.ToLower(entry))
+		}
+	}
+	sort.Strings(added)
+	if len(added) == 0 {
+		return nil, nil
+	}
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if len(old) > 0 && old[len(old)-1] != '\n' {
+		old = append(old, '\n')
+	}
+	old = append(old, strings.Join(added, "\n")+"\n"...)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, old, 0o644); err != nil {
+		return nil, err
+	}
+	return added, os.Rename(tmp, path)
 }

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"time"
 )
 
@@ -24,25 +25,25 @@ type Event struct {
 }
 
 type Proxy struct {
-	Learn      bool
-	PolicyPath string
-	Log        *json.Encoder
-	Resolve    func(context.Context, string) ([]netip.Addr, error)
-	Allowed    func(netip.Addr) bool
+	ConfigDir string        // holds policy.txt and mode, both reread on every request
+	Slots     chan struct{} // limits concurrent requests; nil means no limit
+	Log       *json.Encoder
+	Resolve   func(context.Context, string) ([]netip.Addr, error)
+	Allowed   func(netip.Addr) bool
 }
 
 // check applies policy BEFORE any DNS lookup, then filters the resolved IPs.
-func (p *Proxy) check(ctx context.Context, client, host, port string) (string, error) {
+func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string, error) {
 	ev := Event{Time: time.Now().UTC(), Client: client, Host: normalize(host), Port: port, Decision: "allow"}
-	deny := func(reason string) (string, error) {
+	deny := func(reason string) ([]string, error) {
 		ev.Decision, ev.Reason = "deny", reason
 		p.Log.Encode(ev)
-		return "", errors.New(reason)
+		return nil, errors.New(reason)
 	}
-	if p.Learn {
+	if Mode(p.ConfigDir) == "learn" {
 		ev.Decision, ev.Reason = "learn", "learn mode"
 	} else {
-		policy, err := LoadPolicy(p.PolicyPath) // reread so edits apply live
+		policy, err := LoadPolicy(filepath.Join(p.ConfigDir, "policy.txt"))
 		if err != nil {
 			return deny("cannot read policy")
 		}
@@ -62,11 +63,39 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) (string, e
 		}
 	}
 	p.Log.Encode(ev)
-	// Dial the checked IP, not the name, so DNS cannot change in between.
-	return net.JoinHostPort(ips[0].String(), port), nil
+	// Dial the checked IPs, not the name, so DNS cannot change in between.
+	addrs := make([]string, len(ips))
+	for i, ip := range ips {
+		addrs[i] = net.JoinHostPort(ip.String(), port)
+	}
+	return addrs, nil
+}
+
+// dial tries each checked address until one answers.
+func dial(ctx context.Context, addrs []string) (conn net.Conn, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for i, addr := range addrs {
+		// Share the remaining time so one dead address cannot use it all.
+		deadline, _ := ctx.Deadline()
+		d := net.Dialer{Timeout: time.Until(deadline) / time.Duration(len(addrs)-i)}
+		if conn, err = d.DialContext(ctx, "tcp", addr); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Slots != nil {
+		select {
+		case p.Slots <- struct{}{}:
+			defer func() { <-p.Slots }()
+		default:
+			http.Error(w, "agentgate: too many connections", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	client, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if r.Method == http.MethodConnect {
 		p.connect(w, r, client)
@@ -81,12 +110,12 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, client string) {
 		http.Error(w, "bad CONNECT target", http.StatusBadRequest)
 		return
 	}
-	addr, err := p.check(r.Context(), client, host, port)
+	addrs, err := p.check(r.Context(), client, host, port)
 	if err != nil {
 		http.Error(w, "agentgate: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	up, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	up, err := dial(r.Context(), addrs)
 	if err != nil {
 		http.Error(w, "agentgate: upstream unreachable", http.StatusBadGateway)
 		return
@@ -119,15 +148,15 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, client string) {
 	if port == "" {
 		port = "80"
 	}
-	addr, err := p.check(r.Context(), client, r.URL.Hostname(), port)
+	addrs, err := p.check(r.Context(), client, r.URL.Hostname(), port)
 	if err != nil {
 		http.Error(w, "agentgate: "+err.Error(), http.StatusForbidden)
 		return
 	}
 	tr := &http.Transport{
 		DisableKeepAlives: true,
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dial(ctx, addrs)
 		},
 	}
 	out := r.Clone(r.Context())

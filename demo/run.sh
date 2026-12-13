@@ -6,15 +6,20 @@ kubectl config use-context kind-agentgate
 docker build -t agentgate:dev .
 kind load docker-image agentgate:dev --name agentgate
 kubectl apply -f deploy/agentgate.yaml -f deploy/agent.yaml
+kubectl -n agentgate rollout restart deploy/agentgate   # pick up a rebuilt image
 kubectl -n agentgate rollout status deploy/agentgate
 kubectl -n agentgate wait --for=condition=Ready pod/my-agent --timeout=180s
-agent() { kubectl -n agentgate exec my-agent -- curl -sS -o /dev/null -w '%{http_code}\n' --max-time 10 "$@" || true; }
+# Prints "<proxy CONNECT status> <final status>"; 000 means no response.
+agent() { kubectl -n agentgate exec my-agent -- curl -s -o /dev/null -w '%{http_connect} %{http_code}' --max-time 10 "$@" 2>/dev/null || true; }
+expect() { # name, wanted, got
+  if [ "$2" = "$3" ]; then echo "PASS $1 ($3)"; else echo "FAIL $1: wanted '$2', got '$3'"; exit 1; fi
+}
 
 echo "== 1. learn";   ./agentgate.sh learn
-agent https://api.github.com
+out=$(agent https://api.github.com); expect "learn: github" 200 "${out%% *}"
 echo "== 2. draft";   ./agentgate.sh draft
 echo "== 3. enforce"; ./agentgate.sh enforce
-echo "allowed:";          agent https://api.github.com
-echo "unknown site:";     agent https://example.com
-echo "bypassing proxy:";  agent --noproxy '*' https://1.1.1.1
+out=$(agent https://api.github.com); expect "allowed site" 200 "${out%% *}"
+expect "unknown site"    "403 000" "$(agent https://example.com)"
+expect "bypassing proxy" "000 000" "$(agent --noproxy '*' https://1.1.1.1)"
 echo "== 4. why";     ./agentgate.sh why example.com

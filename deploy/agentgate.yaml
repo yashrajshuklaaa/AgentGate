@@ -16,17 +16,17 @@ spec:
       containers:
       - name: proxy
         image: agentgate:dev
-        args: ["serve", "-policy=/etc/agentgate/policy.txt"]
+        args: ["serve", "-config=/etc/agentgate"]
         ports: [{containerPort: 8080}]
         securityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           capabilities: {drop: ["ALL"]}
-        volumeMounts: [{name: policy, mountPath: /etc/agentgate}]
+        volumeMounts: [{name: config, mountPath: /etc/agentgate}]
       volumes:
-      - name: policy
-        configMap: {name: agentgate-policy, optional: true}
+      - name: config
+        configMap: {name: agentgate-config, optional: true}
 ---
 apiVersion: v1
 kind: Service
