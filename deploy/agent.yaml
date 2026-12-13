@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: my-agent, namespace: agentgate, labels: {role: agent}}
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - name: agent
+    image: curlimages/curl:8.10.1
+    command: ["sleep", "infinity"]
+    env:
+    - {name: HTTPS_PROXY, value: "http://10.96.200.200:8080"}
+    - {name: http_proxy, value: "http://10.96.200.200:8080"}

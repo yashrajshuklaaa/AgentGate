@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: agentgate}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agentgate, namespace: agentgate}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: agentgate}}
+  template:
+    metadata: {labels: {app: agentgate}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: proxy
+        image: agentgate:dev
+        args: ["serve", "-policy=/etc/agentgate/policy.txt"]
+        ports: [{containerPort: 8080}]
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+        volumeMounts: [{name: policy, mountPath: /etc/agentgate}]
+      volumes:
+      - name: policy
+        configMap: {name: agentgate-policy, optional: true}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agentgate, namespace: agentgate}
+spec:
+  clusterIP: 10.96.200.200   # fixed, so the agent needs no DNS at all
+  selector: {app: agentgate}
+  ports: [{port: 8080}]
+---
+# Only the agent may use the proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: proxy-ingress, namespace: agentgate}
+spec:
+  podSelector: {matchLabels: {app: agentgate}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agentgate}}
+      podSelector: {matchLabels: {role: agent}}
+    ports: [{port: 8080}]
+---
+# The agent may reach the proxy and nothing else (not even DNS).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-egress, namespace: agentgate}
+spec:
+  podSelector: {matchLabels: {role: agent}}
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: agentgate}}}]
+    ports: [{port: 8080}]
