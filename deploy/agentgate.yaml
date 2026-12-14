@@ -23,10 +23,12 @@ spec:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           capabilities: {drop: ["ALL"]}
-        volumeMounts: [{name: config, mountPath: /etc/agentgate}]
+        volumeMounts: [{name: config, mountPath: /etc/agentgate}, {name: keys, mountPath: /etc/agentgate-keys, readOnly: true}]
       volumes:
       - name: config
         configMap: {name: agentgate-config, optional: true}
+      - name: keys
+        secret: {secretName: agentgate-keys, optional: true}
 ---
 apiVersion: v1
 kind: Service

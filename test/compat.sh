@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run real tools through AgentGate and report what works.
-# Usage: ./test/compat.sh        (set GROQ_API_KEY to include an LLM API)
+# Usage: ./test/compat.sh        (run "./agentgate.sh key groq" first to test an LLM API)
 #        ./test/compat.sh clean  (delete the test pods)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -42,10 +42,9 @@ try node-fetch  t-node   'node -e "fetch(\"https://api.github.com\").then(r=>pro
 try node-fetch-with-env-flag t-node 'NODE_USE_ENV_PROXY=1 node -e "fetch(\"https://api.github.com\").then(r=>process.exit(r.ok?0:1))"'
 try go-get      t-go     'mkdir -p /tmp/g$$ && cd /tmp/g$$ && go mod init t && GOFLAGS=-modcacherw GOMODCACHE=/tmp/m$$ go get golang.org/x/text@latest'
 try git-clone   t-git    'git clone --depth 1 https://github.com/octocat/Hello-World /tmp/r$$'
-if [ -n "${GROQ_API_KEY:-}" ]; then
-  try llm-groq my-agent "curl -sSf -o /dev/null -H 'Authorization: Bearer $GROQ_API_KEY' https://api.groq.com/openai/v1/models"
+if k exec deploy/agentgate -- /agentgate keys | grep -q '^groq\.agentgate '; then
+  try llm-groq my-agent 'curl -sSf -o /dev/null http://groq.agentgate/openai/v1/models'
 fi
-
 echo
 echo "=== mode: $(k exec deploy/agentgate -- /agentgate status -config /etc/agentgate | cut -d' ' -f1)"
 printf '%s\n' "${results[@]}"

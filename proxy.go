@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,8 @@ type Proxy struct {
 	logMu     sync.Mutex // json.Encoder is not safe for concurrent use
 	Resolve   func(context.Context, string) ([]netip.Addr, error)
 	Allowed   func(netip.Addr) bool
+	KeyDir    string      // API key routes, see broker.go
+	TLS       *tls.Config // for those routes; nil means system defaults
 }
 
 func (p *Proxy) record(ev Event) {
@@ -68,22 +71,33 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 			return deny(noRule)
 		}
 	}
-	ips, err := p.Resolve(ctx, host)
-	if err != nil || len(ips) == 0 {
-		return deny("DNS lookup failed")
-	}
-	for _, ip := range ips {
-		if !p.Allowed(ip) {
-			return deny(fmt.Sprintf("resolves to non-public IP %s", ip))
-		}
+	addrs, err := p.resolve(ctx, host, port)
+	if err != nil {
+		return deny(err.Error())
 	}
 	p.record(ev)
-	// Dial the checked IPs, not the name, so DNS cannot change in between.
+	return addrs, nil
+}
+
+// resolve looks host up and refuses it unless every address is allowed.
+// Callers dial these addresses, not the name, so DNS cannot change in between.
+func (p *Proxy) resolve(ctx context.Context, host, port string) ([]string, error) {
+	ips, err := p.Resolve(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("DNS lookup failed")
+	}
 	addrs := make([]string, len(ips))
 	for i, ip := range ips {
+		if !p.Allowed(ip) {
+			return nil, fmt.Errorf("resolves to non-public IP %s", ip)
+		}
 		addrs[i] = net.JoinHostPort(ip.String(), port)
 	}
 	return addrs, nil
+}
+
+func dialer(addrs []string) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, addrs) }
 }
 
 // dial tries each checked address until one answers.
@@ -157,6 +171,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, client string) {
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, client string) {
 	if r.URL.Scheme != "http" || r.URL.Hostname() == "" {
 		http.Error(w, "agentgate: proxy requests only", http.StatusBadRequest)
+		return
+	}
+	if p.brokered(w, r, client) {
 		return
 	}
 	port := r.URL.Port()

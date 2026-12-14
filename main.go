@@ -37,6 +37,7 @@ func main() {
 	policy := fl.String("policy", "policy.txt", "allowlist file")
 	config := fl.String("config", ".", "directory holding policy.txt and mode")
 	maxConns := fl.Int("max-conns", 256, "maximum concurrent requests")
+	keys := fl.String("keys", "/etc/agentgate-keys", "directory of API key routes")
 	yes := fl.Bool("yes", false, "draft: add without asking")
 	listen := fl.String("listen", ":8080", "listen address")
 	fl.Parse(os.Args[2:])
@@ -54,10 +55,13 @@ func main() {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
 			},
 			Allowed: publicIP,
+			KeyDir:  *keys,
 		}
 		log.Printf("listening on %s (mode=%s)", *listen, Mode(*config))
 		srv := &http.Server{Addr: *listen, Handler: p, ReadHeaderTimeout: 10 * time.Second}
 		log.Fatal(srv.ListenAndServe())
+	case "keys":
+		listKeys(os.Stdout, *keys)
 	case "status":
 		b, err := os.ReadFile(filepath.Join(*config, "policy.txt"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

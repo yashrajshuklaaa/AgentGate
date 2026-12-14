@@ -41,3 +41,10 @@ for _ in $(seq 15); do out=$(agent https://api.github.com); [ "${out%% *}" = 200
 expect "restart: allowed site" 200 "${out%% *}"
 expect "restart: still enforcing" "403 000" "$(agent https://example.com)"
 echo "== 7. why";     ./agentgate.sh why example.com
+echo "== 8. keys stay outside the agent"
+echo not-a-real-token | ./agentgate.sh key demo api.github.com Authorization "Bearer "
+# GitHub answers 401 to a bad token, which shows the proxy added it.
+expect "key added by the proxy" "000 401" "$(agent http://demo.agentgate/rate_limit)"
+./agentgate.sh unkey demo
+for _ in $(seq 60); do out=$(agent http://demo.agentgate/rate_limit); [ "$out" = "000 403" ] && break; sleep 2; done
+expect "key removed" "000 403" "$out"

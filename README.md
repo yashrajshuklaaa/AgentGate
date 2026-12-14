@@ -23,6 +23,15 @@ Switching modes does not restart the proxy, so its logs are kept. `draft` asks
 before adding each new destination (the default answer is no) and never removes
 lines; remove them yourself to revoke access. `-yes` adds without asking.
 
+## Keep API keys out of the agent
+    ./agentgate.sh key groq     # asks for the key; also: openai, anthropic
+    ./agentgate.sh keys         # list routes (keys are never shown)
+    ./agentgate.sh unkey groq
+
+The agent uses `http://groq.agentgate/openai/v1` as its base URL, with any dummy
+key. AgentGate adds the real key and calls `api.groq.com` over HTTPS. For other
+APIs: `./agentgate.sh key NAME HOST HEADER [PREFIX]`.
+
 ## What maps to the doc
 | Doc idea | Here |
 |---|---|
