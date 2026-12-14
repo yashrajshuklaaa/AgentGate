@@ -32,6 +32,15 @@ lines; remove them yourself to revoke access. `-yes` adds without asking.
 | Anti-SSRF / rebinding | non-public IPs blocked; dials the checked IP |
 | No TLS MITM | CONNECT passthrough |
 
+## Tested tools
+Run `./test/compat.sh` to check them in your cluster. Tested in kind on GitHub
+Codespaces with the MSS setting from Troubleshooting.
+
+| Tool | Result |
+|---|---|
+| curl, pip, npm, go get, git over HTTPS | works |
+| Node.js `fetch` | only with `NODE_USE_ENV_PROXY=1` (Node 24) |
+
 ## Limits
 - One agent and one policy. No Pod or Actor identity, no mTLS.
 - Only tools that honor the proxy variables work. Others are blocked.
