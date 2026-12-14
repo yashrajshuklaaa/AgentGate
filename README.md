@@ -42,5 +42,14 @@ removed destination again if the logs still show it from learn mode.
 - At most 256 concurrent connections (`-max-conns`). No idle timeout yet.
 - IPv4 kind defaults assumed (Service IP 10.96.200.200).
 
+## Troubleshooting
+**A client times out although AgentGate logs `allow`** (seen with `pip` in kind
+on GitHub Codespaces). A large TLS hello failed while a small one worked, which
+points to large packets being lost on the network path. Limiting the TCP segment
+size on the kind node fixed it (the setting is lost when the node restarts):
+
+    docker exec agentgate-control-plane iptables -t mangle -A FORWARD -p tcp \
+      --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1360
+
 ## Security
 See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.

@@ -306,3 +306,12 @@ func FuzzPolicyMatch(f *testing.F) {
 		}
 	})
 }
+
+// A destination blocked in enforce mode can still be learned afterwards.
+func TestDraftAfterDenial(t *testing.T) {
+	log := `{"host":"a.com","port":"443","decision":"deny","reason":"no rule allows this host and port"}
+{"host":"a.com","port":"443","decision":"learn","reason":"learn mode"}`
+	if got := draft(strings.NewReader(log)); len(got) != 1 {
+		t.Errorf("got %v", got)
+	}
+}

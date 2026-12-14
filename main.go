@@ -124,7 +124,10 @@ func draft(r io.Reader) []string {
 		case "learn", "audit":
 			seen[key] = true
 		case "deny":
-			bad[key] = true
+			// "No rule" is what draft exists to fix; other denials still count.
+			if e.Reason != noRule {
+				bad[key] = true
+			}
 		}
 	}
 	var out []string

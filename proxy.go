@@ -15,6 +15,8 @@ import (
 	"time"
 )
 
+const noRule = "no rule allows this host and port"
+
 // Event is one decision, written to stdout as a JSON line.
 type Event struct {
 	Time     time.Time `json:"time"`
@@ -61,9 +63,9 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 		case ok:
 			ev.Reason = "rule " + rule
 		case mode == "audit":
-			ev.Decision, ev.Reason = "audit", "would be denied: no rule allows this host and port"
+			ev.Decision, ev.Reason = "audit", "would be denied: "+noRule
 		default:
-			return deny("no rule allows this host and port")
+			return deny(noRule)
 		}
 	}
 	ips, err := p.Resolve(ctx, host)
