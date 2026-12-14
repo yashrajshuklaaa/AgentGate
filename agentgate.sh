@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 NS=agentgate
+POLICY=${POLICY:-policy.txt}
 k() { kubectl -n "$NS" "$@"; }
 logs() { k logs deploy/agentgate; }
 build() { go build -o agentgate . ; }
@@ -32,18 +33,18 @@ apply() {
 
 # Start from the cluster's policy if there is no local copy, so rules are not lost.
 local_policy() {
-  [ -f policy.txt ] && return
-  cluster_policy > policy.txt.tmp && mv policy.txt.tmp policy.txt
+  [ -f "$POLICY" ] && return
+  cluster_policy > "$POLICY".tmp && mv "$POLICY".tmp "$POLICY"
 }
 
 case "${1:-}" in
-  learn)   build; local_policy; apply learn policy.txt ;;
-  draft)   build; local_policy; logs | ./agentgate draft -policy policy.txt
-           echo "Review policy.txt before enforcing." ;;
-  audit)   build; local_policy; apply audit policy.txt ;;
+  learn)   build; local_policy; apply learn "$POLICY" ;;
+  draft)   build; local_policy; logs | ./agentgate draft -policy "$POLICY" "${@:2}"
+           echo "Review "$POLICY" before enforcing." ;;
+  audit)   build; local_policy; apply audit "$POLICY" ;;
   enforce) build
-           [ -f policy.txt ] || { echo "no policy.txt: run draft first" >&2; exit 1; }
-           apply enforce policy.txt ;;
+           [ -f "$POLICY" ] || { echo "no "$POLICY": run draft first" >&2; exit 1; }
+           apply enforce "$POLICY" ;;
   why)     build; logs | ./agentgate why "${2:?host}" ;;
   logs)    logs ;;
   *)       echo "usage: $0 learn|draft|audit|enforce|why HOST|logs"; exit 2 ;;

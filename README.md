@@ -14,14 +14,14 @@ Needs Docker, kind (v0.24+, so NetworkPolicy is enforced), kubectl and Go 1.22+.
 
 ## Daily use
     ./agentgate.sh learn            # record destinations (allows public ones)
-    ./agentgate.sh draft            # add new destinations to policy.txt - REVIEW IT
+    ./agentgate.sh draft            # asks before adding each new destination
     ./agentgate.sh audit            # allow, but log what WOULD be blocked
     ./agentgate.sh enforce          # apply it
     ./agentgate.sh why example.com  # explain a decision
 
-Switching modes does not restart the proxy, so its logs are kept. `draft` only
-adds to `policy.txt`; remove lines yourself to revoke access. It will add a
-removed destination again if the logs still show it from learn mode.
+Switching modes does not restart the proxy, so its logs are kept. `draft` asks
+before adding each new destination (the default answer is no) and never removes
+lines; remove them yourself to revoke access. `-yes` adds without asking.
 
 ## What maps to the doc
 | Doc idea | Here |

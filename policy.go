@@ -99,7 +99,7 @@ func Merge(path string, found []string) ([]string, error) {
 			continue
 		}
 		// Logs are input: never let one create a wildcard or a comment.
-		if strings.ContainsAny(host, "*# \t\r\n") {
+		if !plain(host) {
 			continue
 		}
 		if _, ok := rules.Match(host, port); !ok {

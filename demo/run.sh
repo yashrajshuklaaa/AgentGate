@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+POLICY=$(mktemp); export POLICY   # throwaway, not your policy.txt
+trap 'rm -f "$POLICY"' EXIT
 kind get clusters | grep -qx agentgate || kind create cluster --name agentgate
 kubectl config use-context kind-agentgate
 docker build -t agentgate:dev .
@@ -17,7 +19,7 @@ expect() { # name, wanted, got
 
 echo "== 1. learn";   ./agentgate.sh learn
 out=$(agent https://api.github.com); expect "learn: github" 200 "${out%% *}"
-echo "== 2. draft";   ./agentgate.sh draft
+echo "== 2. draft";   ./agentgate.sh draft -yes
 echo "== 3. audit";   ./agentgate.sh audit
 out=$(agent https://example.com); expect "audit: unknown site still works" 200 "${out%% *}"
 expect "audit: metadata IP blocked" "000 403" "$(agent http://169.254.169.254/)"
