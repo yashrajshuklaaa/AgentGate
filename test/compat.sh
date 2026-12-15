@@ -18,7 +18,8 @@ docker exec $node iptables -t mangle -C "${MSS[@]}" 2>/dev/null || docker exec $
 pod() { # name image
   k get pod "$1" >/dev/null 2>&1 || k run "$1" --image="$2" --labels=role=agent \
     --env=HTTPS_PROXY=$PROXY --env=HTTP_PROXY=$PROXY \
-    --env=https_proxy=$PROXY --env=http_proxy=$PROXY --command -- sleep infinity
+    --env=https_proxy=$PROXY --env=http_proxy=$PROXY \
+    --overrides='{"spec":{"automountServiceAccountToken":false}}' --command -- sleep infinity
 }
 pod t-python python:3.13-slim
 pod t-node node:24-slim

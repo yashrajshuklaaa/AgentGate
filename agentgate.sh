@@ -71,16 +71,18 @@ set_key() {
 case "${1:-}" in
   learn)   build; local_policy; apply learn "$POLICY" ;;
   draft)   build; local_policy; logs | ./agentgate draft -policy "$POLICY" "${@:2}"
-           echo "Review "$POLICY" before enforcing." ;;
+           echo "Review $POLICY before enforcing." ;;
   audit)   build; local_policy; apply audit "$POLICY" ;;
   enforce) build
-           [ -f "$POLICY" ] || { echo "no "$POLICY": run draft first" >&2; exit 1; }
+           [ -f "$POLICY" ] || { echo "no $POLICY: run draft first" >&2; exit 1; }
            apply enforce "$POLICY" ;;
   key)     set_key "${@:2}" ;;
   unkey)   k patch secret agentgate-keys --type merge -p "{\"data\":{\"${2:?name}\":null}}" >/dev/null
            refresh; echo "removed $2 (the proxy drops it shortly)" ;;
+  status)  k exec deploy/agentgate -- /agentgate status -config /etc/agentgate
+           k exec deploy/agentgate -- /agentgate keys ;;
   keys)    k exec deploy/agentgate -- /agentgate keys ;;
   why)     build; logs | ./agentgate why "${2:?host}" ;;
   logs)    logs ;;
-  *)       echo "usage: $0 learn|draft|audit|enforce|why HOST|logs|key NAME|unkey NAME|keys"; exit 2 ;;
+  *)       echo "usage: $0 learn|draft|audit|enforce|why HOST|logs|status|key NAME|unkey NAME|keys"; exit 2 ;;
 esac

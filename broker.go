@@ -84,6 +84,10 @@ func (p *Proxy) brokered(w http.ResponseWriter, r *http.Request, client string) 
 			}
 			pr.Out.Header.Set(rt.header, rt.value)
 		},
+		ModifyResponse: func(res *http.Response) error {
+			res.Header.Del("Set-Cookie")
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Printf("key route %s: %v", name, err)
 			http.Error(w, "agentgate: upstream unreachable", http.StatusBadGateway)

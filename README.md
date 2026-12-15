@@ -31,6 +31,9 @@ lines; remove them yourself to revoke access. `-yes` adds without asking.
 The agent uses `http://groq.agentgate/openai/v1` as its base URL, with any dummy
 key. AgentGate adds the real key and calls `api.groq.com` over HTTPS. For other
 APIs: `./agentgate.sh key NAME HOST HEADER [PREFIX]`.
+Check which models your key can use with
+`curl http://groq.agentgate/openai/v1/models`. Reasoning models spend part of
+`max_tokens` on thinking, so a small limit can return an empty answer.
 
 ## What maps to the doc
 | Doc idea | Here |
