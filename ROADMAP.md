@@ -7,9 +7,10 @@ This is a plan, not a promise. Ideas and bug reports are welcome as issues.
 ## Next
 1. **Check TLS SNI** against the CONNECT host, without decrypting traffic.
 2. **Policy fingerprint in every log line**, to tell which policy decided.
-3. **Named in-cluster services** (for example a local LLM), without opening
-   other private addresses.
-4. **One policy per agent**, based on an identity the agent cannot fake.
+3. **One policy per agent**, based on an identity the agent cannot fake.
+
+## Done
+Named in-cluster services (`internal` rule, v0.6.0).
 
 ## Later, only if users need it
 SPIFFE identity, Kubernetes custom resources, Gateway API integration,

@@ -41,6 +41,9 @@ func LoadPolicy(path string) (Policy, error) {
 func (p Policy) Match(host, port string) (string, bool) {
 	host = normalize(host)
 	for _, rule := range p {
+		if strings.HasPrefix(rule, internalPrefix) {
+			continue
+		}
 		h, rulePort, err := net.SplitHostPort(rule) // handles [IPv6]:port
 		if err != nil || rulePort != port {
 			continue
@@ -50,6 +53,43 @@ func (p Policy) Match(host, port string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// internalPrefix marks a rule for one in-cluster service, for example
+//
+//	internal ollama.models.svc.cluster.local:11434
+//
+// Only that exact name is allowed to resolve to a private address.
+const internalPrefix = "internal "
+
+const clusterSuffix = ".svc.cluster.local"
+
+// MatchInternal returns the internal rule for host:port. The host must be an
+// exact cluster service name: no wildcards, no other domains.
+func (p Policy) MatchInternal(host, port string) (string, bool) {
+	host = normalize(host)
+	for _, rule := range p {
+		entry, ok := strings.CutPrefix(rule, internalPrefix)
+		if !ok {
+			continue
+		}
+		h, rulePort, err := net.SplitHostPort(strings.TrimSpace(entry))
+		if err != nil || rulePort != port || h != host {
+			continue
+		}
+		if strings.Contains(h, "*") || !strings.HasSuffix(h, clusterSuffix) || len(h) == len(clusterSuffix) {
+			continue
+		}
+		return rule, true
+	}
+	return "", false
+}
+
+// internalIP is what an internal rule may resolve to: a private address,
+// never loopback, link-local (cloud metadata) or anything public.
+func internalIP(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast()
 }
 
 func normalize(host string) string {

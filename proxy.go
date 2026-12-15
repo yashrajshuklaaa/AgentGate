@@ -54,6 +54,7 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 		return nil, errors.New(reason)
 	}
 	mode := Mode(p.ConfigDir)
+	allowed := p.Allowed
 	if mode == "learn" {
 		ev.Decision, ev.Reason = "learn", "learn mode"
 	} else {
@@ -62,6 +63,9 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 			return deny("cannot read policy")
 		}
 		rule, ok := policy.Match(host, port)
+		if irule, iok := policy.MatchInternal(host, port); iok {
+			rule, ok, allowed = irule, true, internalIP
+		}
 		switch {
 		case ok:
 			ev.Reason = "rule " + rule
@@ -71,7 +75,7 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 			return deny(noRule)
 		}
 	}
-	addrs, err := p.resolve(ctx, host, port)
+	addrs, err := p.resolve(ctx, host, port, allowed)
 	if err != nil {
 		return deny(err.Error())
 	}
@@ -81,14 +85,14 @@ func (p *Proxy) check(ctx context.Context, client, host, port string) ([]string,
 
 // resolve looks host up and refuses it unless every address is allowed.
 // Callers dial these addresses, not the name, so DNS cannot change in between.
-func (p *Proxy) resolve(ctx context.Context, host, port string) ([]string, error) {
+func (p *Proxy) resolve(ctx context.Context, host, port string, allowed func(netip.Addr) bool) ([]string, error) {
 	ips, err := p.Resolve(ctx, host)
 	if err != nil || len(ips) == 0 {
 		return nil, errors.New("DNS lookup failed")
 	}
 	addrs := make([]string, len(ips))
 	for i, ip := range ips {
-		if !p.Allowed(ip) {
+		if !allowed(ip) {
 			return nil, fmt.Errorf("resolves to non-public IP %s", ip)
 		}
 		addrs[i] = net.JoinHostPort(ip.String(), port)

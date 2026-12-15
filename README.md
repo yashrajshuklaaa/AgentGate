@@ -35,6 +35,18 @@ Check which models your key can use with
 `curl http://groq.agentgate/openai/v1/models`. Reasoning models spend part of
 `max_tokens` on thinking, so a small limit can return an empty answer.
 
+## Use a model running in the cluster
+Private addresses are blocked by default. To let agents reach one in-cluster
+service (for example Ollama), add one line to `policy.txt`:
+
+    internal ollama.models.svc.cluster.local:11434
+
+The agent then uses `http://ollama.models.svc.cluster.local:11434`. Only that
+exact name and port may resolve to a private address. Wildcards, other names,
+loopback and cloud metadata addresses stay blocked. It works in audit and
+enforce modes, not in learn mode (add the line by hand). Try it with
+`./test/internal.sh`.
+
 ## What maps to the doc
 | Doc idea | Here |
 |---|---|

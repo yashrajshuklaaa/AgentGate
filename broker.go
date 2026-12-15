@@ -65,7 +65,7 @@ func (p *Proxy) brokered(w http.ResponseWriter, r *http.Request, client string) 
 	if err != nil {
 		host, port = rt.upstream, "443"
 	}
-	addrs, err := p.resolve(r.Context(), host, port)
+	addrs, err := p.resolve(r.Context(), host, port, p.Allowed)
 	if err != nil {
 		deny(err.Error())
 		return true

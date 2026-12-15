@@ -12,6 +12,7 @@ a CNI that enforces NetworkPolicy are trusted.
 | Connecting around the proxy, or using DNS | NetworkPolicy | demo |
 | Unapproved hostname or port | allowlist, checked before DNS | tests, demo |
 | Reaching private or metadata IPs, DNS rebinding | every resolved IP is checked, then dialed | tests |
+| Reaching other in-cluster services | private IPs blocked unless an exact `internal` rule names the service | tests, `test/internal.sh` |
 | The agent reading API keys | the proxy adds them to requests | tests, demo |
 | Proxy down or restarted | agent has no other route | demo |
 
