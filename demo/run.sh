@@ -7,7 +7,11 @@ kind get clusters | grep -qx agentgate || kind create cluster --name agentgate
 kubectl config use-context kind-agentgate
 docker build -t agentgate:dev .
 kind load docker-image agentgate:dev --name agentgate
-kubectl apply -f deploy/agentgate.yaml -f deploy/agent.yaml
+kubectl apply -f deploy/agentgate.yaml
+# A new namespace gets its default service account a moment later; creating
+# the agent pod before that fails (seen once in CI).
+for _ in $(seq 30); do kubectl -n agentgate get serviceaccount default >/dev/null 2>&1 && break; sleep 1; done
+kubectl apply -f deploy/agent.yaml
 kubectl -n agentgate rollout restart deploy/agentgate   # pick up a rebuilt image
 kubectl -n agentgate rollout status deploy/agentgate
 kubectl -n agentgate wait --for=condition=Ready pod/my-agent --timeout=180s
