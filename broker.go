@@ -42,7 +42,11 @@ func loadRoute(dir, name string) (route, error) {
 // brokered handles http://NAME.agentgate: it calls the real API over HTTPS and
 // adds the key here, so the agent never holds it.
 func (p *Proxy) brokered(w http.ResponseWriter, r *http.Request, client string) bool {
-	name, ok := strings.CutSuffix(normalize(r.URL.Hostname()), brokerSuffix)
+	host := r.Host // also set from the URL in proxy requests
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	name, ok := strings.CutSuffix(normalize(host), brokerSuffix)
 	if !ok {
 		return false
 	}

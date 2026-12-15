@@ -139,6 +139,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, client string) {
 		http.Error(w, "bad CONNECT target", http.StatusBadRequest)
 		return
 	}
+	if isBrokerHost(host) {
+		p.brokerTunnel(w, r, client, port)
+		return
+	}
 	addrs, err := p.check(r.Context(), client, host, port)
 	if err != nil {
 		http.Error(w, "agentgate: "+err.Error(), http.StatusForbidden)

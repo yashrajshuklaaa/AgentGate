@@ -53,7 +53,7 @@ Codespaces with the MSS setting from Troubleshooting.
 | curl, pip, npm, go get, git over HTTPS | works |
 | OpenAI Python SDK (normal and streaming) | works, key added by AgentGate |
 | Aider 0.86 (coding agent) | works; its extra call to `raw.githubusercontent.com` can stay blocked |
-| Node.js `fetch` | only with `NODE_USE_ENV_PROXY=1` (Node 24) |
+| Node.js `fetch` and OpenAI Node SDK | only with `NODE_USE_ENV_PROXY=1` (Node 24); key routes work over CONNECT since v0.5.1 |
 
 ## Limits
 - One agent and one policy. No Pod or Actor identity, no mTLS.
