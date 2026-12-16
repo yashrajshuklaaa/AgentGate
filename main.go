@@ -24,6 +24,7 @@ import (
 const usage = `usage:
   agentgate serve  [-config DIR] [-listen ADDR] [-max-conns N]
   agentgate status [-config DIR]                  # mode and policy fingerprint
+  agentgate keys   [-keys DIR]                    # list key routes (never the keys)
   agentgate draft  [-policy FILE] [-yes] < log    # add new destinations to FILE
   agentgate why HOST[:PORT]       < proxy.log     # explain decisions for a host
   agentgate check  [-policy FILE] HOST[:PORT]`
@@ -92,6 +93,8 @@ func main() {
 		}
 		if rule, ok := rules.Match(host, port); ok {
 			fmt.Printf("ALLOWED by rule %s (IP safety is checked at connect time)\n", rule)
+		} else if rule, ok := rules.MatchInternal(host, port); ok {
+			fmt.Printf("ALLOWED by rule %s (may resolve to a private cluster address)\n", rule)
 		} else {
 			fmt.Printf("DENIED: no rule for %s:%s\n", host, port)
 			os.Exit(1)
