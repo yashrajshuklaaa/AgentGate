@@ -35,11 +35,18 @@ try() { # name pod command
   echo "${results[-1]}"
 }
 
+tryx() { # like try, but the tool is known to fail: name pod command reason
+  if timeout 150 kubectl -n "$NS" exec "$2" -- sh -c "$3" >"compat-logs/$1.log" 2>&1
+  then results+=("PASS  $1   (unexpected: it now works without a flag)")
+  else results+=("EXPECTED-FAIL  $1   ($4)"); fi
+  echo "${results[-1]}"
+}
+
 try curl        my-agent 'curl -sSf -o /dev/null https://api.github.com'
 try huggingface my-agent 'curl -sSfL -o /dev/null https://huggingface.co/openai-community/gpt2/resolve/main/config.json'
 try pip         t-python 'pip install --no-cache-dir --retries 1 --target /tmp/p$$ flask'
 try npm         t-node   'mkdir -p /tmp/n$$ && cd /tmp/n$$ && npm install --no-audit --no-fund --fetch-retries=1 express'
-try node-fetch  t-node   'node -e "fetch(\"https://api.github.com\").then(r=>process.exit(r.ok?0:1))"'
+tryx node-fetch t-node   'node -e "fetch(\"https://api.github.com\").then(r=>process.exit(r.ok?0:1))"' 'plain Node ignores proxy variables; set NODE_USE_ENV_PROXY=1'
 try node-fetch-with-env-flag t-node 'NODE_USE_ENV_PROXY=1 node -e "fetch(\"https://api.github.com\").then(r=>process.exit(r.ok?0:1))"'
 try go-get      t-go     'mkdir -p /tmp/g$$ && cd /tmp/g$$ && go mod init t && GOFLAGS=-modcacherw GOMODCACHE=/tmp/m$$ go get golang.org/x/text@latest'
 try git-clone   t-git    'git clone --depth 1 https://github.com/octocat/Hello-World /tmp/r$$'
@@ -49,3 +56,8 @@ fi
 echo
 echo "=== mode: $(k exec deploy/agentgate -- /agentgate status -config /etc/agentgate | cut -d' ' -f1)"
 printf '%s\n' "${results[@]}"
+if printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then
+  echo
+  echo "A FAIL in enforce mode usually means the host is not in your policy."
+  echo "Check with: ./agentgate.sh logs | grep deny    or    ./agentgate.sh why HOST"
+fi
