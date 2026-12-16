@@ -5,12 +5,12 @@ NetworkPolicy confines the agent; AgentGate is the policy point outside it.
 This is a plan, not a promise. Ideas and bug reports are welcome as issues.
 
 ## Next
-1. **Check TLS SNI** against the CONNECT host, without decrypting traffic.
-2. **Policy fingerprint in every log line**, to tell which policy decided.
-3. **One policy per agent**, based on an identity the agent cannot fake.
+1. **Policy fingerprint in every log line**, to tell which policy decided.
+2. **One policy per agent**, based on an identity the agent cannot fake.
 
 ## Done
 Named in-cluster services (`internal` rule, v0.6.0).
+TLS server name check against the CONNECT host (v0.7.0).
 
 ## Later, only if users need it
 SPIFFE identity, Kubernetes custom resources, Gateway API integration,

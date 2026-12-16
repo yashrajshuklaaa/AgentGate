@@ -170,6 +170,13 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, client string) {
 	}
 	defer conn.Close()
 	io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n")
+	first, ok := p.sniGate(conn, buf.Reader, client, host, port)
+	if !ok {
+		return
+	}
+	if _, err := up.Write(first); err != nil {
+		return
+	}
 	done := make(chan struct{}, 2)
 	go func() { io.Copy(up, buf); done <- struct{}{} }()
 	go func() { io.Copy(conn, up); done <- struct{}{} }()

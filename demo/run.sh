@@ -52,3 +52,7 @@ expect "key added by the proxy" "000 401" "$(agent http://demo.agentgate/rate_li
 ./agentgate.sh unkey demo
 for _ in $(seq 60); do out=$(agent http://demo.agentgate/rate_limit); [ "$out" = "000 403" ] && break; sleep 2; done
 expect "key removed" "000 403" "$out"
+echo "== 9. TLS server name must match the approved host"
+# CONNECT goes to the approved host, but the TLS hello asks for another name.
+expect "server name mismatch cut off" "200 000" "$(agent --connect-to evil.test:443:api.github.com:443 https://evil.test)"
+out=$(agent https://api.github.com); expect "matching server name works" 200 "${out%% *}"

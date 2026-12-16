@@ -73,8 +73,11 @@ Codespaces with the MSS setting from Troubleshooting.
 ## Limits
 - One agent and one policy. No Pod or Actor identity, no mTLS.
 - Only tools that honor the proxy variables work. Others are blocked.
-- Hostname is checked from the CONNECT request, not TLS SNI, so another site
-  on the same CDN could be reached through an allowed tunnel.
+- In enforce mode the TLS server name (SNI) must equal the CONNECT host. Traffic
+  is not decrypted, so the HTTP `Host` header inside TLS is not checked.
+  Clients that send no server name, split the hello over several records or use
+  Encrypted Client Hello are refused. Server-first ports (21, 22, 25, 110, 143,
+  587, 3306) are not checked.
 - Learn and audit modes are permissive. Run only trusted tasks in them.
 - Logs live in the proxy pod: run `draft` before anything replaces the pod.
 - At most 256 concurrent connections (`-max-conns`). No idle timeout yet.
